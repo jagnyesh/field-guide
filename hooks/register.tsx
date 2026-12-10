@@ -188,9 +188,9 @@ async function toastNewFlags($: EngineInterface): Promise<void> {
 }
 
 // The status line mirrors the latest Settled turn's unacknowledged flag, set or cleared at every rebuild
-// and acknowledgement, so the flag shows somewhere even when a mod above Field Guide in the chain answers
-// for its band row and its band hook never runs (#42, ADR 0005). The band clears it once it draws the flag
-// itself. A reload starts `statusText` over while the engine keeps the line, so `force` writes it anyway.
+// and acknowledgement, whatever the band shows: a mod above Field Guide in the chain can answer for its
+// band row, before or after the band hook runs, or the band can be collapsed (#42, ADR 0005). A reload
+// starts `statusText` over while the engine keeps the line, so `force` writes it anyway.
 async function mirrorFlagStatus($: EngineInterface, force = false): Promise<void> {
   const line = bandLine(false, await read($, acknowledged))
   const text = line?.isFlag ? line.text : undefined
@@ -202,6 +202,7 @@ async function acknowledgeFlags($: EngineInterface, view?: string): Promise<void
   const keys = findings.filter(f => f.level === 'flag' && (view === undefined || f.view === view)).map(flagKey)
   if (keys.length > 0) await update($, acknowledged, seen => [...new Set([...seen, ...keys])].slice(-200))
   await mirrorFlagStatus($)
+  $.ui.invalidate('ui.render')
 }
 
 // What "Tell Claude" puts in the prompt box: the developer edits it and sends it as their own. A flag
@@ -714,15 +715,11 @@ export const register: Register = (on, options) => {
     const below = await next(e)
     const line = bandLine(e.props.isWorking, await read($, acknowledged))
     // A teaching mod never crowds out a survey, nor on builds up to 2.1.322 another mod's band, safety
-    // mods above all; a flag it can't show there goes to the status line instead. From 2.1.323 the engine
-    // stacks one row per plugin, so Field Guide keeps its row beside another mod's and the flag stays here.
-    // It still gives way when a hook beneath it in the chain names this plugin or `*` and answers for its
-    // row (ADR 0004).
-    if (e.props.hasSurvey || isDrawnBeneath(below)) {
-      setStatus($, line?.isFlag ? line.text : undefined)
-      return below
-    }
-    setStatus($, undefined)
+    // mods above all. From 2.1.323 the engine stacks one row per plugin, so Field Guide keeps its row
+    // beside another mod's. It still gives way when a hook beneath it in the chain names this plugin or
+    // `*` and answers for its row (ADR 0004). The band never touches the status line: returning a row
+    // doesn't mean it is shown, so the status line mirrors the flag on its own (ADR 0005).
+    if (e.props.hasSurvey || isDrawnBeneath(below)) return below
     if (!line) return below
     const { Box, Text } = $.ui.resolve(e)
     return (
