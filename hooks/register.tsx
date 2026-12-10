@@ -690,7 +690,11 @@ export const register: Register = (on, options) => {
       }
     }
     await $.ui.open({ id: view.id, title: view.title })
-    await acknowledgeFlags($, name)
+    try {
+      await acknowledgeFlags($, name)
+    } catch (err) {
+      fail($, 'command.run', err)
+    }
     return { text: `Field Guide: opened ${view.title}.` }
   })
 
