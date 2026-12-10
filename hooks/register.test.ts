@@ -220,6 +220,52 @@ describe('Loop Trace pane', () => {
     await band.unmount()
   })
 
+  // A mod in the prepend tier sits above Field Guide in the chain. Its hook names every plugin's row and
+  // answers without passing, so Field Guide's band hook never runs (#42). Self-contained, as the kit asks.
+  const ABOVE = {
+    name: 'row-taker',
+    tier: 'prepend' as const,
+    register(on: any) {
+      on('ui.render', { component: 'AbovePrompt', plugin: '*' }, ($: any, e: any) => {
+        const { Text } = $.ui.resolve(e)
+        return h(Text, {}, 'row-taker answers for this row')
+      })
+    },
+  }
+
+  test('when a mod above Field Guide answers for its row, a flag raised as a turn settles goes to the status line', { plugins: [ABOVE] }, async ($, on) => {
+    const engine = standIn(on, EDITED)
+    on('turn.complete', () => ({ text: '' }))
+    await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+    const band = await $.ui.mount(BAND())
+    expect(await band.find({ type: 'Text', text: /row-taker answers/ })).toBeDefined()
+    expect(await band.find({ type: 'Text', text: /No test or check ran since the last edit/ })).toBeUndefined()
+    await $.turn.complete(DONE)
+    expect(engine.statuses.at(-1)).toMatch(/No test or check ran since the last edit/)
+    await band.unmount()
+  })
+
+  test('when a mod above Field Guide answers for its row, acknowledging the flag clears it from the status line', { plugins: [ABOVE] }, async ($, on) => {
+    const engine = standIn(on, EDITED)
+    on('turn.complete', () => ({ text: '' }))
+    await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+    await $.turn.complete(DONE)
+    expect(engine.statuses.at(-1)).toMatch(/No test or check ran since the last edit/)
+    await $.prompt.submit({ text: 'thanks, now the docs', origin: { kind: 'composer' }, turnId: 't2', wait: false })
+    expect(engine.statuses.at(-1)).toBeUndefined()
+  })
+
+  test('a flag raised as a turn settles leaves the status line once the band draws it', async ($, on) => {
+    const engine = standIn(on, EDITED)
+    on('turn.complete', () => ({ text: '' }))
+    await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+    await $.turn.complete(DONE)
+    const band = await $.ui.mount(BAND())
+    expect(await band.find({ type: 'Text', text: /No test or check ran since the last edit/ })).toBeDefined()
+    expect(engine.statuses.at(-1)).toBeUndefined()
+    await band.unmount()
+  })
+
   test('the band validates at 80 and 144 columns and never runs past its width', async ($, on) => {
     standIn(on, EDITED)
     await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
