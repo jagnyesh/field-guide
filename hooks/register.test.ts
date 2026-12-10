@@ -255,6 +255,39 @@ describe('Loop Trace pane', () => {
     expect(engine.statuses.at(-1)).toBeUndefined()
   })
 
+  test('when a mod above Field Guide answers for its row, a later turn with no flag clears the status line', { plugins: [ABOVE] }, async ($, on) => {
+    let rows: unknown[] = EDITED
+    const engine = standIn(on, () => rows)
+    on('turn.complete', () => ({ text: '' }))
+    await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+    await $.turn.complete(DONE)
+    expect(engine.statuses.at(-1)).toMatch(/No test or check ran since the last edit/)
+    // A background subagent's hand-back is not the developer's, so it acknowledges nothing.
+    await $.prompt.submit({ text: 'subagent done', origin: { kind: 'task-notification' }, turnId: 't2', wait: false })
+    rows = ROWS
+    await $.turn.complete(DONE)
+    expect(engine.statuses.at(-1)).toBeUndefined()
+  })
+
+  test('when a mod above Field Guide answers for its row, the next prompt clears a flag that a subagent\'s turn already judged away', { plugins: [ABOVE] }, async ($, on) => {
+    let rows: unknown[] = EDITED
+    const engine = standIn(on, () => rows)
+    on('turn.complete', () => ({ text: '' }))
+    await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+    await $.turn.complete(DONE)
+    expect(engine.statuses.at(-1)).toMatch(/No test or check ran since the last edit/)
+    rows = ROWS
+    await $.turn.complete({ ...DONE, agentId: 'a1' })
+    await $.prompt.submit({ text: 'thanks, now the docs', origin: { kind: 'composer' }, turnId: 't2', wait: false })
+    expect(engine.statuses.at(-1)).toBeUndefined()
+  })
+
+  test('when a mod above Field Guide answers for its row, resuming a session whose last turn was flagged puts the flag in the status line', { plugins: [ABOVE] }, async ($, on) => {
+    const engine = standIn(on, EDITED)
+    await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+    expect(engine.statuses.at(-1)).toMatch(/No test or check ran since the last edit/)
+  })
+
   test('a flag raised as a turn settles leaves the status line once the band draws it', async ($, on) => {
     const engine = standIn(on, EDITED)
     on('turn.complete', () => ({ text: '' }))
