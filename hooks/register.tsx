@@ -92,7 +92,7 @@ async function readRows($: EngineInterface, agentId?: string): Promise<Transcrip
   return Array.isArray(rows) ? (rows as TranscriptMessage[]) : undefined
 }
 
-async function rebuild($: EngineInterface): Promise<void> {
+async function rebuild($: EngineInterface, isStart = false): Promise<void> {
   const { main, turns } = await readTimeline($)
   mainRows = main
   timeline = turns
@@ -105,6 +105,7 @@ async function rebuild($: EngineInterface): Promise<void> {
   latestSettled = latest?.isSettled ?? true
   findings = (latest && judge(latest, timeline, judgeOptions)) || []
   await readUsage($)
+  await mirrorFlagStatus($, isStart)
   $.ui.invalidate('ui.render')
 }
 
@@ -186,22 +187,21 @@ async function toastNewFlags($: EngineInterface): Promise<void> {
   await update($, toasted, keys => [...keys, ...fresh.map(flagKey)].slice(-200))
 }
 
-// A flag also goes to the status line as its turn settles, so it shows somewhere even when a mod above
-// Field Guide in the chain answers for its band row and its band hook never runs (#42, ADR 0005). The
-// band clears the status line once it draws the flag itself; acknowledging the flag clears it too.
-async function raiseFlagStatus($: EngineInterface): Promise<void> {
+// The status line mirrors the latest Settled turn's unacknowledged flag, set or cleared at every rebuild
+// and acknowledgement, so the flag shows somewhere even when a mod above Field Guide in the chain answers
+// for its band row and its band hook never runs (#42, ADR 0005). The band clears it once it draws the flag
+// itself. A reload starts `statusText` over while the engine keeps the line, so `force` writes it anyway.
+async function mirrorFlagStatus($: EngineInterface, force = false): Promise<void> {
   const line = bandLine(false, await read($, acknowledged))
-  if (line?.isFlag) setStatus($, line.text)
+  const text = line?.isFlag ? line.text : undefined
+  setStatus($, text, force)
 }
 
 // With a view, only the flags that view explains; without one (the next prompt), all of them.
 async function acknowledgeFlags($: EngineInterface, view?: string): Promise<void> {
   const keys = findings.filter(f => f.level === 'flag' && (view === undefined || f.view === view)).map(flagKey)
-  if (keys.length === 0) return
-  await update($, acknowledged, seen => [...new Set([...seen, ...keys])].slice(-200))
-  if (statusText === undefined) return
-  const line = bandLine(false, await read($, acknowledged))
-  setStatus($, line?.isFlag ? line.text : undefined)
+  if (keys.length > 0) await update($, acknowledged, seen => [...new Set([...seen, ...keys])].slice(-200))
+  await mirrorFlagStatus($)
 }
 
 // What "Tell Claude" puts in the prompt box: the developer edits it and sends it as their own. A flag
@@ -245,8 +245,8 @@ function isDrawnBeneath(tree: unknown): boolean {
 
 let statusText: string | undefined
 
-function setStatus($: EngineInterface, text: string | undefined): void {
-  if (text === statusText) return
+function setStatus($: EngineInterface, text: string | undefined, force = false): void {
+  if (text === statusText && !force) return
   statusText = text
   $.ui.status(text)
 }
@@ -477,7 +477,7 @@ export const register: Register = (on, options) => {
     const result = await next(e)
     try {
       await $.command.register({ name: 'guide', description: 'Field Guide: open a view', argumentHint: 'trace | ledger | xray | autopsy' })
-      await rebuild($)
+      await rebuild($, true)
     } catch (err) {
       fail($, 'session.start', err)
     }
@@ -667,7 +667,6 @@ export const register: Register = (on, options) => {
       if (!e.agentId) {
         await recordGrowth($)
         await toastNewFlags($)
-        await raiseFlagStatus($)
         await logDebug($)
         if ((await loadMemory($)).window === 'in-turn') await saveMemory($, m => ({ ...m, window: 'closed' }))
         await recordTurnTime($, e.durationMs)
