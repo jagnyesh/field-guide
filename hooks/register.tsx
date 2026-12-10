@@ -85,6 +85,8 @@ let repoTop: string | null = null
 // The latest turn's findings, judged only once it settled; and the context window's fill.
 let findings: Finding[] = []
 let latestSettled = true
+// Whether the main loop's turn is running: from its turn.start to its turn.complete.
+let isTurnWorking = false
 let contextPercent: number | null = null
 
 async function readRows($: EngineInterface, agentId?: string): Promise<TranscriptMessage[] | undefined> {
@@ -190,9 +192,10 @@ async function toastNewFlags($: EngineInterface): Promise<void> {
 // The status line mirrors the latest Settled turn's unacknowledged flag, set or cleared at every rebuild
 // and acknowledgement, whatever the band shows: a mod above Field Guide in the chain can answer for its
 // band row, before or after the band hook runs, or the band can be collapsed (#42, ADR 0005). A reload
-// starts `statusText` over while the engine keeps the line, so `force` writes it anyway.
+// starts `statusText` over while the engine keeps the line, so `force` writes it anyway. As in the band,
+// a turn still working shows no flag: a rebuild mid-turn judges a turn that hasn't settled.
 async function mirrorFlagStatus($: EngineInterface, force = false): Promise<void> {
-  const line = bandLine(false, await read($, acknowledged))
+  const line = bandLine(isTurnWorking, await read($, acknowledged))
   const text = line?.isFlag ? line.text : undefined
   setStatus($, text, force)
 }
@@ -550,6 +553,10 @@ export const register: Register = (on, options) => {
 
   on('turn.start', async ($, e, next) => {
     try {
+      if (!e.agentId) {
+        isTurnWorking = true
+        await mirrorFlagStatus($)
+      }
       if (!e.agentId && (await loadMemory($)).window === 'pending') await saveMemory($, m => ({ ...m, window: 'in-turn' }))
     } catch (err) {
       fail($, 'turn.start', err)
@@ -663,6 +670,7 @@ export const register: Register = (on, options) => {
   // A subagent can finish after the main loop stops, so its own turn end rebuilds too.
   on('turn.complete', async ($, e, next) => {
     const result = await next(e)
+    if (!e.agentId) isTurnWorking = false
     try {
       await rebuild($)
       if (!e.agentId) {
