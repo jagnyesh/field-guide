@@ -2,6 +2,8 @@
 status: accepted
 ---
 
+> Changed by [ADR 0005](0005-status-line-mirrors-the-flag.md) (2026-12-10): the status line now mirrors the latest unacknowledged **Flag** whether or not the band shows it, so where this record says a **Flag** stays in the band instead of moving to the status line, or moves to the status line when Field Guide gives way, read that it is in the status line either way.
+
 # Field Guide keeps its own band row beside another mod's
 
 From Claude Code 2.1.323 the band above the prompt is one row per plugin, stacked by the engine; before that it was one slot shared by a chain of hooks. Field Guide gave way to another mod there so that a teaching mod never crowded out a safety mod. Rows no longer collide, so on builds with one row per plugin Field Guide draws its row whether or not another mod has one, and a **Flag** stays in the band instead of moving to the status line. It still gives way to a survey, and on builds up to 2.1.322, where the slot is shared, it still gives way to another mod as before. We give up the README's blanket promise that the band gives way to anything else drawn there. In return, Field Guide adds no hook that can touch another mod's row. Decided by J on 2026-11-22 (#40).
