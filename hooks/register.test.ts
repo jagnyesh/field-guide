@@ -290,6 +290,29 @@ describe('Loop Trace pane', () => {
     expect(engine.statuses.at(-1)).toMatch(/No test or check ran since the last edit/)
   })
 
+  test('every session start writes the status line, even unchanged, since a reload starts the module over while the engine keeps the line', { plugins: [ABOVE] }, async ($, on) => {
+    const engine = standIn(on, EDITED)
+    await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+    await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+    expect(engine.statuses.length).toBe(2)
+    expect(engine.statuses.every(text => /No test or check ran since the last edit/.test(text ?? ''))).toBe(true)
+  })
+
+  test('when a mod above Field Guide answers for its row, a turn still working puts no flag in the status line until it settles', { plugins: [ABOVE] }, async ($, on) => {
+    let rows: unknown[] = ROWS
+    const engine = standIn(on, () => rows)
+    on('turn.start', (_: unknown, e: { turnId: string }) => ({ turnId: e.turnId }))
+    on('turn.complete', () => ({ text: '' }))
+    await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+    await $.turn.start({ text: 'change the limit', turnId: 'turn-2' })
+    rows = [...ROWS, ...EDITED]
+    // A foreground subagent finishing mid-turn rebuilds while the main turn is still working.
+    await $.turn.complete({ ...DONE, agentId: 'a1' })
+    expect(engine.statuses.some(text => text?.includes('No test or check ran since the last edit'))).toBe(false)
+    await $.turn.complete(DONE)
+    expect(engine.statuses.at(-1)).toMatch(/No test or check ran since the last edit/)
+  })
+
   // A prepend mod that lets Field Guide draw its row, then answers over it with a tree of its own.
   const OVER = {
     name: 'row-wrapper',
