@@ -185,14 +185,14 @@ describe('Loop Trace pane', () => {
     await band.unmount()
   })
 
-  test('with another plugin drawing in the band, Field Guide keeps its own row there and the flag leaves the status line', async ($, on) => {
+  test('with another plugin drawing in the band, Field Guide keeps its own row there and the flag stays in the status line too', async ($, on) => {
     const other = { type: 'Text', children: ['another mod is holding a command'] }
     const engine = standIn(on, EDITED, { band: other })
     await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
     const band = await $.ui.mount(BAND())
     expect(await band.find({ type: 'Text', text: /another mod is holding a command/ })).toBeDefined()
     expect(await band.find({ type: 'Text', text: /No test or check ran since the last edit/ })).toBeDefined()
-    expect(engine.statuses.at(-1)).toBeUndefined()
+    expect(engine.statuses.at(-1)).toMatch(/No test or check ran since the last edit/)
     await band.unmount()
   })
 
@@ -205,7 +205,7 @@ describe('Loop Trace pane', () => {
     await band.unmount()
   })
 
-  test('while a survey holds the band, the flag goes to the status line; once the survey goes, it is back in the band and the status line is cleared', async ($, on) => {
+  test('while a survey holds the band, the flag goes to the status line; once the survey goes, it is back in the band and stays in the status line', async ($, on) => {
     const engine = standIn(on, EDITED)
     await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
     const survey = BAND()
@@ -216,7 +216,8 @@ describe('Loop Trace pane', () => {
     const raised = engine.statuses.length
     const band = await $.ui.mount(BAND())
     expect(await band.find({ type: 'Text', text: /No test or check ran since the last edit/ })).toBeDefined()
-    expect(engine.statuses.slice(raised)).toEqual([undefined])
+    expect(engine.statuses.at(-1)).toMatch(/No test or check ran since the last edit/)
+    expect(engine.statuses.length).toBe(raised)
     await band.unmount()
   })
 
@@ -269,7 +270,7 @@ describe('Loop Trace pane', () => {
     expect(engine.statuses.at(-1)).toBeUndefined()
   })
 
-  test('when a mod above Field Guide answers for its row, the next prompt clears a flag that a subagent\'s turn already judged away', { plugins: [ABOVE] }, async ($, on) => {
+  test('when a mod above Field Guide answers for its row, a subagent\'s turn that judges the flag away clears it, and the next prompt keeps it clear', { plugins: [ABOVE] }, async ($, on) => {
     let rows: unknown[] = EDITED
     const engine = standIn(on, () => rows)
     on('turn.complete', () => ({ text: '' }))
@@ -278,6 +279,7 @@ describe('Loop Trace pane', () => {
     expect(engine.statuses.at(-1)).toMatch(/No test or check ran since the last edit/)
     rows = ROWS
     await $.turn.complete({ ...DONE, agentId: 'a1' })
+    expect(engine.statuses.at(-1)).toBeUndefined()
     await $.prompt.submit({ text: 'thanks, now the docs', origin: { kind: 'composer' }, turnId: 't2', wait: false })
     expect(engine.statuses.at(-1)).toBeUndefined()
   })
@@ -288,7 +290,7 @@ describe('Loop Trace pane', () => {
     expect(engine.statuses.at(-1)).toMatch(/No test or check ran since the last edit/)
   })
 
-  test('a flag raised as a turn settles leaves the status line once the band draws it', async ($, on) => {
+  test('a flag raised as a turn settles stays in the status line while the band draws it', async ($, on) => {
     const engine = standIn(on, EDITED)
     on('turn.complete', () => ({ text: '' }))
     await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
@@ -296,7 +298,7 @@ describe('Loop Trace pane', () => {
     expect(engine.statuses.at(-1)).toMatch(/No test or check ran since the last edit/)
     const band = await $.ui.mount(BAND())
     expect(await band.find({ type: 'Text', text: /No test or check ran since the last edit/ })).toBeDefined()
-    expect(engine.statuses.at(-1)).toBeUndefined()
+    expect(engine.statuses.at(-1)).toMatch(/No test or check ran since the last edit/)
     await band.unmount()
   })
 
