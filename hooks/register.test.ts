@@ -185,14 +185,14 @@ describe('Loop Trace pane', () => {
     await band.unmount()
   })
 
-  test('with another plugin drawing in the band, Field Guide keeps its own row there and the flag stays out of the status line', async ($, on) => {
+  test('with another plugin drawing in the band, Field Guide keeps its own row there and the flag stays in the status line too', async ($, on) => {
     const other = { type: 'Text', children: ['another mod is holding a command'] }
     const engine = standIn(on, EDITED, { band: other })
     await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
     const band = await $.ui.mount(BAND())
     expect(await band.find({ type: 'Text', text: /another mod is holding a command/ })).toBeDefined()
     expect(await band.find({ type: 'Text', text: /No test or check ran since the last edit/ })).toBeDefined()
-    expect(engine.statuses.some(text => text?.includes('No test or check ran since the last edit'))).toBe(false)
+    expect(engine.statuses.at(-1)).toMatch(/No test or check ran since the last edit/)
     await band.unmount()
   })
 
@@ -205,7 +205,7 @@ describe('Loop Trace pane', () => {
     await band.unmount()
   })
 
-  test('while a survey holds the band, the flag goes to the status line; once the survey goes, it is back in the band and the status line is cleared', async ($, on) => {
+  test('while a survey holds the band, the flag goes to the status line; once the survey goes, it is back in the band and stays in the status line', async ($, on) => {
     const engine = standIn(on, EDITED)
     await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
     const survey = BAND()
@@ -216,7 +216,174 @@ describe('Loop Trace pane', () => {
     const raised = engine.statuses.length
     const band = await $.ui.mount(BAND())
     expect(await band.find({ type: 'Text', text: /No test or check ran since the last edit/ })).toBeDefined()
-    expect(engine.statuses.slice(raised)).toEqual([undefined])
+    expect(engine.statuses.at(-1)).toMatch(/No test or check ran since the last edit/)
+    expect(engine.statuses.length).toBe(raised)
+    await band.unmount()
+  })
+
+  // A mod in the prepend tier sits above Field Guide in the chain. Its hook names every plugin's row and
+  // answers without passing, so Field Guide's band hook never runs (#42). Self-contained, as the kit asks.
+  const ABOVE = {
+    name: 'row-taker',
+    tier: 'prepend' as const,
+    register(on: any) {
+      on('ui.render', { component: 'AbovePrompt', plugin: '*' }, ($: any, e: any) => {
+        const { Text } = $.ui.resolve(e)
+        return h(Text, {}, 'row-taker answers for this row')
+      })
+    },
+  }
+
+  test('when a mod above Field Guide answers for its row, a flag raised as a turn settles goes to the status line', { plugins: [ABOVE] }, async ($, on) => {
+    let rows: unknown[] = ROWS
+    const engine = standIn(on, () => rows)
+    on('turn.complete', () => ({ text: '' }))
+    await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+    expect(engine.statuses.at(-1)).toBeUndefined()
+    rows = EDITED
+    const band = await $.ui.mount(BAND())
+    expect(await band.find({ type: 'Text', text: /row-taker answers/ })).toBeDefined()
+    expect(await band.find({ type: 'Text', text: /No test or check ran since the last edit/ })).toBeUndefined()
+    await $.turn.complete(DONE)
+    expect(engine.statuses.at(-1)).toMatch(/No test or check ran since the last edit/)
+    await band.unmount()
+  })
+
+  test('when a mod above Field Guide answers for its row, acknowledging the flag clears it from the status line', { plugins: [ABOVE] }, async ($, on) => {
+    const engine = standIn(on, EDITED)
+    on('turn.complete', () => ({ text: '' }))
+    await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+    await $.turn.complete(DONE)
+    expect(engine.statuses.at(-1)).toMatch(/No test or check ran since the last edit/)
+    await $.prompt.submit({ text: 'thanks, now the docs', origin: { kind: 'composer' }, turnId: 't2', wait: false })
+    expect(engine.statuses.at(-1)).toBeUndefined()
+  })
+
+  test('when a mod above Field Guide answers for its row, a later turn with no flag clears the status line', { plugins: [ABOVE] }, async ($, on) => {
+    let rows: unknown[] = EDITED
+    const engine = standIn(on, () => rows)
+    on('turn.complete', () => ({ text: '' }))
+    await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+    await $.turn.complete(DONE)
+    expect(engine.statuses.at(-1)).toMatch(/No test or check ran since the last edit/)
+    // A background subagent's hand-back is not the developer's, so it acknowledges nothing.
+    await $.prompt.submit({ text: 'subagent done', origin: { kind: 'task-notification' }, turnId: 't2', wait: false })
+    rows = ROWS
+    await $.turn.complete(DONE)
+    expect(engine.statuses.at(-1)).toBeUndefined()
+  })
+
+  test('when a mod above Field Guide answers for its row, a subagent\'s turn that judges the flag away clears it, and the next prompt keeps it clear', { plugins: [ABOVE] }, async ($, on) => {
+    let rows: unknown[] = EDITED
+    const engine = standIn(on, () => rows)
+    on('turn.complete', () => ({ text: '' }))
+    await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+    await $.turn.complete(DONE)
+    expect(engine.statuses.at(-1)).toMatch(/No test or check ran since the last edit/)
+    rows = ROWS
+    await $.turn.complete({ ...DONE, agentId: 'a1' })
+    expect(engine.statuses.at(-1)).toBeUndefined()
+    await $.prompt.submit({ text: 'thanks, now the docs', origin: { kind: 'composer' }, turnId: 't2', wait: false })
+    expect(engine.statuses.at(-1)).toBeUndefined()
+  })
+
+  test('when a mod above Field Guide answers for its row, resuming a session whose last turn was flagged puts the flag in the status line', { plugins: [ABOVE] }, async ($, on) => {
+    const engine = standIn(on, EDITED)
+    await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+    expect(engine.statuses.at(-1)).toMatch(/No test or check ran since the last edit/)
+  })
+
+  test('every session start writes the status line, even unchanged, since a reload starts the module over while the engine keeps the line', { plugins: [ABOVE] }, async ($, on) => {
+    const engine = standIn(on, EDITED)
+    await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+    await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+    expect(engine.statuses.length).toBe(2)
+    expect(engine.statuses.every(text => /No test or check ran since the last edit/.test(text ?? ''))).toBe(true)
+  })
+
+  test('when a mod above Field Guide answers for its row, a turn still working puts no flag in the status line until it settles', { plugins: [ABOVE] }, async ($, on) => {
+    let rows: unknown[] = ROWS
+    const engine = standIn(on, () => rows)
+    on('turn.start', (_: unknown, e: { turnId: string }) => ({ turnId: e.turnId }))
+    on('turn.complete', () => ({ text: '' }))
+    await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+    await $.turn.start({ text: 'change the limit', turnId: 'turn-2' })
+    rows = [...ROWS, ...EDITED]
+    // A foreground subagent finishing mid-turn rebuilds while the main turn is still working.
+    await $.turn.complete({ ...DONE, agentId: 'a1' })
+    expect(engine.statuses.some(text => text?.includes('No test or check ran since the last edit'))).toBe(false)
+    await $.turn.complete(DONE)
+    expect(engine.statuses.at(-1)).toMatch(/No test or check ran since the last edit/)
+  })
+
+  test('when a mod above Field Guide answers for its row, the main turn starting clears the flag from the status line, and a subagent\'s turn starting does not', { plugins: [ABOVE] }, async ($, on) => {
+    const engine = standIn(on, EDITED)
+    on('turn.start', (_: unknown, e: { turnId: string }) => ({ turnId: e.turnId }))
+    await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+    await $.turn.start({ text: 'find callers', turnId: 'sub-1', agentId: 'a1' })
+    expect(engine.statuses.at(-1)).toMatch(/No test or check ran since the last edit/)
+    // A background hand-back starts a main turn without acknowledging the flag.
+    await $.prompt.submit({ text: 'subagent done', origin: { kind: 'task-notification' }, turnId: 't2', wait: false })
+    await $.turn.start({ text: 'subagent done', turnId: 't2' })
+    expect(engine.statuses.at(-1)).toBeUndefined()
+  })
+
+  test('when a hook beneath fails at the main turn\'s end, a later rebuild still mirrors the settled flag', { plugins: [ABOVE] }, async ($, on) => {
+    const engine = standIn(on, EDITED)
+    on('turn.start', (_: unknown, e: { turnId: string }) => ({ turnId: e.turnId }))
+    on('turn.complete', (_: unknown, e: { agentId?: string }) => {
+      if (!e.agentId) throw new Error('beneath failed')
+      return { text: '' }
+    })
+    await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+    await $.turn.start({ text: 'change the limit', turnId: 'turn-2' })
+    await $.turn.complete(DONE).catch(() => undefined)
+    await $.turn.complete({ ...DONE, agentId: 'a1' })
+    expect(engine.statuses.at(-1)).toMatch(/No test or check ran since the last edit/)
+  })
+
+  // A prepend mod that lets Field Guide draw its row, then answers over it with a tree of its own.
+  const OVER = {
+    name: 'row-wrapper',
+    tier: 'prepend' as const,
+    register(on: any) {
+      on('ui.render', { component: 'AbovePrompt', plugin: '*' }, async ($: any, e: any, next: any) => {
+        await next(e)
+        const { Text } = $.ui.resolve(e)
+        return h(Text, {}, 'row-wrapper answers over this row')
+      })
+    },
+  }
+
+  test('when a mod above lets Field Guide draw its row and then answers over it, the flag stays in the status line', { plugins: [OVER] }, async ($, on) => {
+    const engine = standIn(on, EDITED)
+    on('turn.complete', () => ({ text: '' }))
+    await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+    await $.turn.complete(DONE)
+    const band = await $.ui.mount(BAND())
+    expect(await band.find({ type: 'Text', text: /row-wrapper answers/ })).toBeDefined()
+    expect(await band.find({ type: 'Text', text: /No test or check ran since the last edit/ })).toBeUndefined()
+    expect(engine.statuses.at(-1)).toMatch(/No test or check ran since the last edit/)
+    await band.unmount()
+  })
+
+  test('when a mod above Field Guide answers for its row, opening the flag\'s view clears it from the status line', { plugins: [ABOVE] }, async ($, on) => {
+    const engine = standIn(on, EDITED)
+    await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+    expect(engine.statuses.at(-1)).toMatch(/No test or check ran since the last edit/)
+    await $.command.run({ ...RUN, args: 'trace' })
+    expect(engine.statuses.at(-1)).toBeUndefined()
+  })
+
+  test('a flag raised as a turn settles stays in the status line while the band draws it', async ($, on) => {
+    const engine = standIn(on, EDITED)
+    on('turn.complete', () => ({ text: '' }))
+    await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+    await $.turn.complete(DONE)
+    expect(engine.statuses.at(-1)).toMatch(/No test or check ran since the last edit/)
+    const band = await $.ui.mount(BAND())
+    expect(await band.find({ type: 'Text', text: /No test or check ran since the last edit/ })).toBeDefined()
+    expect(engine.statuses.at(-1)).toMatch(/No test or check ran since the last edit/)
     await band.unmount()
   })
 

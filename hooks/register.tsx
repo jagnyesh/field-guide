@@ -85,6 +85,8 @@ let repoTop: string | null = null
 // The latest turn's findings, judged only once it settled; and the context window's fill.
 let findings: Finding[] = []
 let latestSettled = true
+// Whether the main loop's turn is running: from its turn.start to its turn.complete.
+let isTurnWorking = false
 let contextPercent: number | null = null
 
 async function readRows($: EngineInterface, agentId?: string): Promise<TranscriptMessage[] | undefined> {
@@ -92,7 +94,7 @@ async function readRows($: EngineInterface, agentId?: string): Promise<Transcrip
   return Array.isArray(rows) ? (rows as TranscriptMessage[]) : undefined
 }
 
-async function rebuild($: EngineInterface): Promise<void> {
+async function rebuild($: EngineInterface, isStart = false): Promise<void> {
   const { main, turns } = await readTimeline($)
   mainRows = main
   timeline = turns
@@ -105,6 +107,7 @@ async function rebuild($: EngineInterface): Promise<void> {
   latestSettled = latest?.isSettled ?? true
   findings = (latest && judge(latest, timeline, judgeOptions)) || []
   await readUsage($)
+  await mirrorFlagStatus($, isStart)
   $.ui.invalidate('ui.render')
 }
 
@@ -186,11 +189,23 @@ async function toastNewFlags($: EngineInterface): Promise<void> {
   await update($, toasted, keys => [...keys, ...fresh.map(flagKey)].slice(-200))
 }
 
+// The status line mirrors the latest Settled turn's unacknowledged flag, set or cleared at every rebuild
+// and acknowledgement, whatever the band shows: a mod above Field Guide in the chain can answer for its
+// band row, before or after the band hook runs, or the band can be collapsed (#42, ADR 0005). A reload
+// starts `statusText` over while the engine keeps the line, so `force` writes it anyway. As in the band,
+// a turn still working shows no flag: a rebuild mid-turn judges a turn that hasn't settled.
+async function mirrorFlagStatus($: EngineInterface, force = false): Promise<void> {
+  const line = bandLine(isTurnWorking, await read($, acknowledged))
+  const text = line?.isFlag ? line.text : undefined
+  setStatus($, text, force)
+}
+
 // With a view, only the flags that view explains; without one (the next prompt), all of them.
 async function acknowledgeFlags($: EngineInterface, view?: string): Promise<void> {
   const keys = findings.filter(f => f.level === 'flag' && (view === undefined || f.view === view)).map(flagKey)
-  if (keys.length === 0) return
-  await update($, acknowledged, seen => [...new Set([...seen, ...keys])].slice(-200))
+  if (keys.length > 0) await update($, acknowledged, seen => [...new Set([...seen, ...keys])].slice(-200))
+  await mirrorFlagStatus($)
+  $.ui.invalidate('ui.render')
 }
 
 // What "Tell Claude" puts in the prompt box: the developer edits it and sends it as their own. A flag
@@ -234,8 +249,8 @@ function isDrawnBeneath(tree: unknown): boolean {
 
 let statusText: string | undefined
 
-function setStatus($: EngineInterface, text: string | undefined): void {
-  if (text === statusText) return
+function setStatus($: EngineInterface, text: string | undefined, force = false): void {
+  if (text === statusText && !force) return
   statusText = text
   $.ui.status(text)
 }
@@ -466,7 +481,7 @@ export const register: Register = (on, options) => {
     const result = await next(e)
     try {
       await $.command.register({ name: 'guide', description: 'Field Guide: open a view', argumentHint: 'trace | ledger | xray | autopsy' })
-      await rebuild($)
+      await rebuild($, true)
     } catch (err) {
       fail($, 'session.start', err)
     }
@@ -538,6 +553,10 @@ export const register: Register = (on, options) => {
 
   on('turn.start', async ($, e, next) => {
     try {
+      if (!e.agentId) {
+        isTurnWorking = true
+        await mirrorFlagStatus($)
+      }
       if (!e.agentId && (await loadMemory($)).window === 'pending') await saveMemory($, m => ({ ...m, window: 'in-turn' }))
     } catch (err) {
       fail($, 'turn.start', err)
@@ -650,6 +669,8 @@ export const register: Register = (on, options) => {
 
   // A subagent can finish after the main loop stops, so its own turn end rebuilds too.
   on('turn.complete', async ($, e, next) => {
+    // Before passing, so a hook beneath that fails can't leave the status line thinking a turn still works.
+    if (!e.agentId) isTurnWorking = false
     const result = await next(e)
     try {
       await rebuild($)
@@ -679,7 +700,11 @@ export const register: Register = (on, options) => {
       }
     }
     await $.ui.open({ id: view.id, title: view.title })
-    await acknowledgeFlags($, name)
+    try {
+      await acknowledgeFlags($, name)
+    } catch (err) {
+      fail($, 'command.run', err)
+    }
     return { text: `Field Guide: opened ${view.title}.` }
   })
 
@@ -699,15 +724,11 @@ export const register: Register = (on, options) => {
     const below = await next(e)
     const line = bandLine(e.props.isWorking, await read($, acknowledged))
     // A teaching mod never crowds out a survey, nor on builds up to 2.1.322 another mod's band, safety
-    // mods above all; a flag it can't show there goes to the status line instead. From 2.1.323 the engine
-    // stacks one row per plugin, so Field Guide keeps its row beside another mod's and the flag stays here.
-    // It still gives way when a hook beneath it in the chain names this plugin or `*` and answers for its
-    // row (ADR 0004).
-    if (e.props.hasSurvey || isDrawnBeneath(below)) {
-      setStatus($, line?.isFlag ? line.text : undefined)
-      return below
-    }
-    setStatus($, undefined)
+    // mods above all. From 2.1.323 the engine stacks one row per plugin, so Field Guide keeps its row
+    // beside another mod's. It still gives way when a hook beneath it in the chain names this plugin or
+    // `*` and answers for its row (ADR 0004). The band never touches the status line: returning a row
+    // doesn't mean it is shown, so the status line mirrors the flag on its own (ADR 0005).
+    if (e.props.hasSurvey || isDrawnBeneath(below)) return below
     if (!line) return below
     const { Box, Text } = $.ui.resolve(e)
     return (
