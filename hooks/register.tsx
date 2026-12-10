@@ -669,8 +669,9 @@ export const register: Register = (on, options) => {
 
   // A subagent can finish after the main loop stops, so its own turn end rebuilds too.
   on('turn.complete', async ($, e, next) => {
-    const result = await next(e)
+    // Before passing, so a hook beneath that fails can't leave the status line thinking a turn still works.
     if (!e.agentId) isTurnWorking = false
+    const result = await next(e)
     try {
       await rebuild($)
       if (!e.agentId) {
