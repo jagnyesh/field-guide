@@ -316,6 +316,18 @@ describe('Loop Trace pane', () => {
     expect(engine.statuses.at(-1)).toMatch(/No test or check ran since the last edit/)
   })
 
+  test('when a mod above Field Guide answers for its row, the main turn starting clears the flag from the status line, and a subagent\'s turn starting does not', { plugins: [ABOVE] }, async ($, on) => {
+    const engine = standIn(on, EDITED)
+    on('turn.start', (_: unknown, e: { turnId: string }) => ({ turnId: e.turnId }))
+    await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+    await $.turn.start({ text: 'find callers', turnId: 'sub-1', agentId: 'a1' })
+    expect(engine.statuses.at(-1)).toMatch(/No test or check ran since the last edit/)
+    // A background hand-back starts a main turn without acknowledging the flag.
+    await $.prompt.submit({ text: 'subagent done', origin: { kind: 'task-notification' }, turnId: 't2', wait: false })
+    await $.turn.start({ text: 'subagent done', turnId: 't2' })
+    expect(engine.statuses.at(-1)).toBeUndefined()
+  })
+
   // A prepend mod that lets Field Guide draw its row, then answers over it with a tree of its own.
   const OVER = {
     name: 'row-wrapper',
