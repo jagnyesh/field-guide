@@ -235,9 +235,12 @@ describe('Loop Trace pane', () => {
   }
 
   test('when a mod above Field Guide answers for its row, a flag raised as a turn settles goes to the status line', { plugins: [ABOVE] }, async ($, on) => {
-    const engine = standIn(on, EDITED)
+    let rows: unknown[] = ROWS
+    const engine = standIn(on, () => rows)
     on('turn.complete', () => ({ text: '' }))
     await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+    expect(engine.statuses.at(-1)).toBeUndefined()
+    rows = EDITED
     const band = await $.ui.mount(BAND())
     expect(await band.find({ type: 'Text', text: /row-taker answers/ })).toBeDefined()
     expect(await band.find({ type: 'Text', text: /No test or check ran since the last edit/ })).toBeUndefined()
