@@ -186,11 +186,22 @@ async function toastNewFlags($: EngineInterface): Promise<void> {
   await update($, toasted, keys => [...keys, ...fresh.map(flagKey)].slice(-200))
 }
 
+// A flag also goes to the status line as its turn settles, so it shows somewhere even when a mod above
+// Field Guide in the chain answers for its band row and its band hook never runs (#42, ADR 0005). The
+// band clears the status line once it draws the flag itself; acknowledging the flag clears it too.
+async function raiseFlagStatus($: EngineInterface): Promise<void> {
+  const line = bandLine(false, await read($, acknowledged))
+  if (line?.isFlag) setStatus($, line.text)
+}
+
 // With a view, only the flags that view explains; without one (the next prompt), all of them.
 async function acknowledgeFlags($: EngineInterface, view?: string): Promise<void> {
   const keys = findings.filter(f => f.level === 'flag' && (view === undefined || f.view === view)).map(flagKey)
   if (keys.length === 0) return
   await update($, acknowledged, seen => [...new Set([...seen, ...keys])].slice(-200))
+  if (statusText === undefined) return
+  const line = bandLine(false, await read($, acknowledged))
+  setStatus($, line?.isFlag ? line.text : undefined)
 }
 
 // What "Tell Claude" puts in the prompt box: the developer edits it and sends it as their own. A flag
@@ -656,6 +667,7 @@ export const register: Register = (on, options) => {
       if (!e.agentId) {
         await recordGrowth($)
         await toastNewFlags($)
+        await raiseFlagStatus($)
         await logDebug($)
         if ((await loadMemory($)).window === 'in-turn') await saveMemory($, m => ({ ...m, window: 'closed' }))
         await recordTurnTime($, e.durationMs)
