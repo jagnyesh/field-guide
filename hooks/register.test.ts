@@ -328,6 +328,20 @@ describe('Loop Trace pane', () => {
     expect(engine.statuses.at(-1)).toBeUndefined()
   })
 
+  test('when a hook beneath fails at the main turn\'s end, a later rebuild still mirrors the settled flag', { plugins: [ABOVE] }, async ($, on) => {
+    const engine = standIn(on, EDITED)
+    on('turn.start', (_: unknown, e: { turnId: string }) => ({ turnId: e.turnId }))
+    on('turn.complete', (_: unknown, e: { agentId?: string }) => {
+      if (!e.agentId) throw new Error('beneath failed')
+      return { text: '' }
+    })
+    await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+    await $.turn.start({ text: 'change the limit', turnId: 'turn-2' })
+    await $.turn.complete(DONE).catch(() => undefined)
+    await $.turn.complete({ ...DONE, agentId: 'a1' })
+    expect(engine.statuses.at(-1)).toMatch(/No test or check ran since the last edit/)
+  })
+
   // A prepend mod that lets Field Guide draw its row, then answers over it with a tree of its own.
   const OVER = {
     name: 'row-wrapper',
