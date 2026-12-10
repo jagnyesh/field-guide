@@ -290,6 +290,39 @@ describe('Loop Trace pane', () => {
     expect(engine.statuses.at(-1)).toMatch(/No test or check ran since the last edit/)
   })
 
+  // A prepend mod that lets Field Guide draw its row, then answers over it with a tree of its own.
+  const OVER = {
+    name: 'row-wrapper',
+    tier: 'prepend' as const,
+    register(on: any) {
+      on('ui.render', { component: 'AbovePrompt', plugin: '*' }, async ($: any, e: any, next: any) => {
+        await next(e)
+        const { Text } = $.ui.resolve(e)
+        return h(Text, {}, 'row-wrapper answers over this row')
+      })
+    },
+  }
+
+  test('when a mod above lets Field Guide draw its row and then answers over it, the flag stays in the status line', { plugins: [OVER] }, async ($, on) => {
+    const engine = standIn(on, EDITED)
+    on('turn.complete', () => ({ text: '' }))
+    await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+    await $.turn.complete(DONE)
+    const band = await $.ui.mount(BAND())
+    expect(await band.find({ type: 'Text', text: /row-wrapper answers/ })).toBeDefined()
+    expect(await band.find({ type: 'Text', text: /No test or check ran since the last edit/ })).toBeUndefined()
+    expect(engine.statuses.at(-1)).toMatch(/No test or check ran since the last edit/)
+    await band.unmount()
+  })
+
+  test('when a mod above Field Guide answers for its row, opening the flag\'s view clears it from the status line', { plugins: [ABOVE] }, async ($, on) => {
+    const engine = standIn(on, EDITED)
+    await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+    expect(engine.statuses.at(-1)).toMatch(/No test or check ran since the last edit/)
+    await $.command.run({ ...RUN, args: 'trace' })
+    expect(engine.statuses.at(-1)).toBeUndefined()
+  })
+
   test('a flag raised as a turn settles stays in the status line while the band draws it', async ($, on) => {
     const engine = standIn(on, EDITED)
     on('turn.complete', () => ({ text: '' }))
