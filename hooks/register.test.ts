@@ -58,7 +58,7 @@ describe('Loop Trace pane', () => {
     await $.turn.complete(DONE)
     const lines = engine.logs.filter(line => line.startsWith('field-guide: {'))
     expect(lines.length).toBe(1)
-    expect(JSON.parse(lines[0].slice('field-guide: '.length)).turns[0].steps.length).toBe(2)
+    expect(JSON.parse(lines[0]!.slice('field-guide: '.length)).turns[0].steps.length).toBe(2)
     expect(engine.logs.join('\n')).not.toContain(MARKER)
   })
 
@@ -458,7 +458,7 @@ describe('Loop Trace pane', () => {
     let rows = before
     mock.env(on, {})
     standIn(on, () => rows)
-    on('session.compact', () => ({ messages: [{ role: 'user', text: after[0].text, toolUses: [], handle: 's1' }], tokensBefore: 30_000, tokensAfter: 2_000 }))
+    on('session.compact', () => ({ messages: [{ role: 'user', text: after[0]!.text, toolUses: [], handle: 's1' }], tokensBefore: 30_000, tokensAfter: 2_000 }))
     on('prompt.attachment', (_, e) => e)
     on('turn.complete', () => ({ text: '' }))
     await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })

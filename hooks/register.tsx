@@ -215,9 +215,9 @@ function findingList($: EngineInterface, e: Parameters<EngineInterface['ui']['re
 
 function lastRun(): TestRun | undefined {
   for (let t = timeline.length - 1; t >= 0; t--) {
-    const steps = flatSteps(timeline[t])
+    const steps = flatSteps(timeline[t]!)
     for (let i = steps.length - 1; i >= 0; i--) {
-      const run = steps[i].run
+      const run = steps[i]!.run
       if (run) return run
     }
   }
@@ -447,7 +447,7 @@ async function logDebug($: EngineInterface): Promise<void> {
 
 function latestTurn(): Turn | undefined {
   for (let i = timeline.length - 1; i >= 0; i--) {
-    if (timeline[i].steps.length > 0) return timeline[i]
+    if (timeline[i]!.steps.length > 0) return timeline[i]
   }
   return timeline[timeline.length - 1]
 }
@@ -527,7 +527,7 @@ export const register: Register = (on, options) => {
     pendingAttachmentChars += e.text.length
     try {
       if (e.type === 'file' && (await loadMemory($)).window !== 'closed') {
-        const path = REATTACHED_PATH.exec(e.text.split('\n')[0])?.[1]
+        const path = REATTACHED_PATH.exec(e.text.split('\n')[0]!)?.[1]
         if (path) await saveMemory($, m => (m.reattached.includes(path) ? m : { ...m, reattached: [...m.reattached, path] }))
       }
     } catch (err) {
@@ -629,7 +629,7 @@ export const register: Register = (on, options) => {
     const current = await now($)
     // Records an earlier version stored have no time or turn, so those parts are left out.
     const when = (i: number) => {
-      const at = records[i].at
+      const at = records[i]!.at
       if (at === undefined) return ''
       const before = records[i - 1]?.at
       const gap = before !== undefined ? `, ${took(at - before) || 'under a second'} after the previous` : ''
