@@ -293,6 +293,7 @@ describe('Loop Trace pane', () => {
     on('turn.complete', () => ({ text: '' }))
     await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
     await $.turn.complete(DONE)
+    expect(engine.statuses.at(-1)).toMatch(/No test or check ran since the last edit/)
     const band = await $.ui.mount(BAND())
     expect(await band.find({ type: 'Text', text: /No test or check ran since the last edit/ })).toBeDefined()
     expect(engine.statuses.at(-1)).toBeUndefined()
